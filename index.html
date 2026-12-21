@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crypto Tracker — Real-Time Prices</title>
+  <meta name="description" content="Original dark-mode cryptocurrency price tracker with instant coin search autocomplete, live market rankings, watchlist, converter, and interactive historical price charts." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-accent bg-accent-1" aria-hidden="true"></div>
+  <div class="bg-accent bg-accent-2" aria-hidden="true"></div>
+
+  <!-- Minimal Sticky Navbar -->
+  <header class="header">
+    <div class="container header-inner">
+      <button type="button" class="brand" id="brandBtn" aria-label="Go to Markets">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="4 19 10 13 15 17 24 8"></polyline>
+            <polyline points="18 8 24 8 24 14"></polyline>
+          </svg>
+        </span>
+        <span class="brand-text">Crypto Tracker</span>
+        <span class="brand-badge">LIVE</span>
+      </button>
+
+      <nav class="nav-tabs" aria-label="Main sections">
+        <button type="button" class="tab-btn active" data-tab="markets">Markets</button>
+        <button type="button" class="tab-btn" data-tab="trending">Movers</button>
+        <button type="button" class="tab-btn" data-tab="watchlist">
+          Watchlist
+          <span id="navWatchCount" class="tab-count">0</span>
+        </button>
+      </nav>
+
+      <div class="header-right">
+        <span id="syncIndicator" class="sync-pill" title="API status">
+          <span class="sync-dot"></span>
+          <span id="syncLabel">Connecting</span>
+        </span>
+        <select id="currencySelect" class="currency-select" aria-label="Display currency">
+          <option value="usd">USD</option>
+          <option value="eur">EUR</option>
+          <option value="inr">INR</option>
+          <option value="gbp">GBP</option>
+        </select>
+        <button type="button" id="refreshBtn" class="icon-btn" title="Refresh prices" aria-label="Refresh prices">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+            <path d="M16 16h5v5"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main">
+    <!-- Notice / Error Bar -->
+    <div id="noticeBar" class="notice-bar hidden" role="alert" aria-live="assertive">
+      <p id="noticeText"></p>
+      <div class="notice-actions">
+        <button type="button" id="retryBtn" class="notice-retry">Retry</button>
+        <button type="button" id="dismissNoticeBtn" class="notice-close" aria-label="Dismiss">&times;</button>
+      </div>
+    </div>
+
+    <!-- Loading Spinner -->
+    <div id="loadingView" class="loading-view hidden" aria-live="polite">
+      <div class="loader-ring"></div>
+      <p>Fetching live market rates…</p>
+    </div>
+
+    <!-- HOME / MARKETS VIEW -->
+    <section id="marketsView" class="markets-view">
+      <!-- Editorial Search Hero -->
+      <div class="hero">
+        <div class="eyebrow-pill">
+          <span class="eyebrow-dot"></span>
+          Real-time market data · CoinGecko API
+        </div>
+        <h1 class="hero-title">Track every coin<br />in <span class="accent-text">real time.</span></h1>
+        <p class="hero-sub">
+          Search any cryptocurrency to check live prices, inspect historical charts, compare market caps, and build your personal watchlist.
+        </p>
+
+        <!-- Prominent Search Bar with Live Autocomplete Dropdown -->
+        <div class="search-container" id="searchContainer">
+          <form id="searchForm" class="search-bar" autocomplete="off">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="search-icon" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input
+              type="text"
+              id="searchInput"
+              class="search-input"
+              placeholder="Search coin by name or symbol (e.g., Bitcoin, ETH, SOL)…"
+              aria-label="Search cryptocurrency"
+              aria-autocomplete="list"
+              aria-controls="searchDropdown"
+            />
+            <button type="button" id="clearSearchBtn" class="clear-btn hidden" aria-label="Clear search">&times;</button>
+            <kbd class="shortcut-kbd" aria-hidden="true">/</kbd>
+            <button type="submit" class="search-submit">Explore</button>
+          </form>
+
+          <!-- Instant Autocomplete Dropdown -->
+          <div id="searchDropdown" class="search-dropdown hidden" role="listbox" aria-label="Coin suggestions"></div>
+        </div>
+
+        <!-- Quick Coin Jump Chips -->
+        <div class="quick-chips" aria-label="Popular coins">
+          <span class="chips-label">Popular:</span>
+          <button type="button" class="quick-chip" data-jump="bitcoin">Bitcoin</button>
+          <button type="button" class="quick-chip" data-jump="ethereum">Ethereum</button>
+          <button type="button" class="quick-chip" data-jump="solana">Solana</button>
+          <button type="button" class="quick-chip" data-jump="ripple">XRP</button>
+          <button type="button" class="quick-chip" data-jump="binancecoin">BNB</button>
+          <button type="button" class="quick-chip" data-jump="dogecoin">Dogecoin</button>
+        </div>
+      </div>
+
+      <!-- Compact Market Pulse Strip -->
+      <section class="pulse-strip" aria-label="Market snapshot">
+        <div class="pulse-card">
+          <span class="pulse-label">Market Cap (Top 30)</span>
+          <strong id="pulseCap" class="pulse-value mono">—</strong>
+        </div>
+        <div class="pulse-card">
+          <span class="pulse-label">24h Trading Volume</span>
+          <strong id="pulseVol" class="pulse-value mono">—</strong>
+        </div>
+        <button type="button" class="pulse-card pulse-clickable" id="pulseGainerBtn" disabled>
+          <span class="pulse-label">Top Gainer (24h)</span>
+          <div class="pulse-inline">
+            <strong id="pulseGainerName" class="pulse-value">—</strong>
+            <span id="pulseGainerPct" class="delta gain-text mono">—</span>
+          </div>
+        </button>
+        <div class="pulse-card">
+          <span class="pulse-label">Market Breadth</span>
+          <div class="pulse-inline">
+            <strong id="pulseBreadth" class="pulse-value mono">—</strong>
+            <span id="pulseBreadthLabel" class="pulse-hint">24h ratio</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Table Toolbar -->
+      <div class="table-toolbar">
+        <div class="filter-group" role="group" aria-label="Filter by performance">
+          <button type="button" class="filter-pill active" data-filter="all">All</button>
+          <button type="button" class="filter-pill" data-filter="gainers">Gainers</button>
+          <button type="button" class="filter-pill" data-filter="losers">Losers</button>
+        </div>
+
+        <div class="toolbar-right">
+          <span id="showingText" class="showing-text">—</span>
+          <select id="sortSelect" class="sort-select" aria-label="Sort coins">
+            <option value="rank_asc">Sort: Market Rank</option>
+            <option value="price_desc">Price: High to Low</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="change_desc">24h Change: Highest</option>
+            <option value="change_asc">24h Change: Lowest</option>
+            <option value="volume_desc">Volume: Highest</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Market Table Card -->
+      <div class="table-card">
+        <table class="market-table">
+          <thead>
+            <tr>
+              <th class="col-star" aria-label="Watchlist"></th>
+              <th class="col-rank">#</th>
+              <th>Asset</th>
+              <th class="num">Price</th>
+              <th class="num">24h Change</th>
+              <th class="num col-spark">7d Trend</th>
+              <th class="num col-cap">Market Cap</th>
+              <th class="num col-vol">24h Volume</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+
+        <div id="emptyState" class="empty-state hidden">
+          <h3 id="emptyTitle">No coins found</h3>
+          <p id="emptyText">Try another search term or switch tabs.</p>
+          <button type="button" id="resetBtn" class="search-submit">Reset View</button>
+        </div>
+      </div>
+
+      <div id="expandWrap" class="expand-wrap hidden">
+        <button type="button" id="expandBtn" class="expand-btn">Show all 30 coins</button>
+      </div>
+    </section>
+
+    <!-- DEDICATED COIN DETAIL VIEW (Search/Click -> Full Chart & Metrics) -->
+    <section id="detailView" class="detail-view hidden" aria-label="Cryptocurrency details">
+      <div class="detail-topbar">
+        <button type="button" id="backBtn" class="back-btn">
+          <span aria-hidden="true">&larr;</span>
+          <span>Back to Markets</span>
+        </button>
+        <button type="button" id="detailWatchBtn" class="watch-toggle-btn">☆ Watchlist</button>
+      </div>
+
+      <!-- Detail Header -->
+      <div class="detail-hero">
+        <div class="detail-identity">
+          <img id="detailImg" src="" alt="" class="detail-logo" />
+          <div>
+            <div class="detail-name-row">
+              <h2 id="detailName" class="detail-name">—</h2>
+              <span id="detailSymbol" class="detail-symbol">—</span>
+              <span id="detailRank" class="rank-pill">#—</span>
+            </div>
+            <p class="detail-subtitle">Live price overview &amp; historical trend</p>
+          </div>
+        </div>
+
+        <div class="detail-price-side">
+          <strong id="detailPrice" class="detail-price mono">—</strong>
+          <div class="detail-badges">
+            <span id="detail24hBadge" class="change-pill neutral">—</span>
+            <span id="detail7dText" class="detail-sub-chg mono">7d: —</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chart + Quick Converter Two-Column Layout -->
+      <div class="detail-grid">
+        <article class="detail-panel chart-panel">
+          <div class="panel-head">
+            <div>
+              <h3 class="panel-title">Price History</h3>
+              <p id="chartSubtitle" class="panel-sub">Hover chart to inspect exact prices</p>
+            </div>
+            <div class="timeframe-group" role="group" aria-label="Select chart range">
+              <button type="button" class="tf-btn" data-days="1">24H</button>
+              <button type="button" class="tf-btn" data-days="7">7D</button>
+              <button type="button" class="tf-btn active" data-days="14">14D</button>
+              <button type="button" class="tf-btn" data-days="30">30D</button>
+              <button type="button" class="tf-btn" data-days="90">90D</button>
+            </div>
+          </div>
+
+          <div class="chart-stage" id="chartStage">
+            <svg id="detailChart" viewBox="0 0 700 280" preserveAspectRatio="none" aria-label="Historical price chart"></svg>
+            <div id="chartTooltip" class="chart-tooltip hidden">
+              <strong id="tipPrice" class="mono">—</strong>
+              <span id="tipDate">—</span>
+            </div>
+          </div>
+
+          <div class="range-bar-wrap">
+            <div class="range-bar-labels">
+              <span>24h Low <strong id="detailLow" class="mono">—</strong></span>
+              <span class="range-mid-label">24h Price Position</span>
+              <span>24h High <strong id="detailHigh" class="mono">—</strong></span>
+            </div>
+            <div class="range-track">
+              <div id="rangeFill" class="range-fill"></div>
+              <span id="rangeMarker" class="range-marker"></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Built-in Live Coin Converter -->
+        <aside class="detail-panel converter-panel">
+          <h3 class="panel-title">Quick Converter</h3>
+          <p class="panel-sub">Instant conversion at live market rate</p>
+
+          <div class="conv-field">
+            <label for="convCoinInput" id="convCoinLabel">BTC</label>
+            <input type="number" id="convCoinInput" class="mono" value="1" min="0" step="any" />
+          </div>
+
+          <div class="conv-swap-row">
+            <span class="conv-rate mono" id="convRateText">—</span>
+          </div>
+
+          <div class="conv-field conv-fiat">
+            <label for="convFiatInput" id="convFiatLabel">USD</label>
+            <input type="number" id="convFiatInput" class="mono" value="" min="0" step="any" />
+          </div>
+
+          <div class="conv-quick-amounts">
+            <button type="button" class="amt-chip" data-amt="0.1">0.1</button>
+            <button type="button" class="amt-chip" data-amt="1">1</button>
+            <button type="button" class="amt-chip" data-amt="5">5</button>
+            <button type="button" class="amt-chip" data-amt="10">10</button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Detailed Metrics Grid -->
+      <section class="metrics-grid" aria-label="Coin statistics">
+        <div class="metric-card">
+          <span class="metric-k">Market Cap</span>
+          <strong id="mCap" class="metric-v mono">—</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-k">24h Volume</span>
+          <strong id="mVol" class="metric-v mono">—</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-k">Circulating Supply</span>
+          <strong id="mCirc" class="metric-v mono">—</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-k">Total / Max Supply</span>
+          <strong id="mTotal" class="metric-v mono">—</strong>
+        </div>
+        <div class="metric-card">
+          <span class="metric-k">All-Time High</span>
+          <strong id="mAth" class="metric-v mono">—</strong>
+          <span id="mAthDelta" class="metric-sub mono">—</span>
+        </div>
+        <div class="metric-card">
+          <span class="metric-k">All-Time Low</span>
+          <strong id="mAtl" class="metric-v mono">—</strong>
+          <span id="mAtlDelta" class="metric-sub mono">—</span>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <p><strong>Crypto Tracker</strong> &bull; Live Market Dashboard &bull; Powered by CoinGecko Public API</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
