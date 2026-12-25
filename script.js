@@ -274,6 +274,45 @@ function readCache(currency) {
 }
 
 // Fetch live markets from CoinGecko REST API
+const SPOT_SYNC_SYMBOLS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "ADA", "LTC", "AVAX", "LINK", "BCH", "DOT"];
+
+async function syncTopSpotPrices() {
+  if (!state.coins.length) return;
+  const targets = state.coins.filter((c) => SPOT_SYNC_SYMBOLS.includes(String(c.symbol || "").toUpperCase()));
+  if (!targets.length) return;
+
+  let updated = 0;
+  await Promise.allSettled(
+    targets.map(async (coin) => {
+      const spot = await fetchCoinbaseSpot(coin.symbol, state.currency);
+      if (spot) {
+        coin.current_price = spot;
+        updated++;
+      }
+    })
+  );
+
+  if (updated > 0) {
+    state.lastFetchedAt = Date.now();
+    const stamp = new Date(state.lastFetchedAt).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    setSyncStatus("live", `Spot · ${stamp}`);
+    renderTable();
+    if (state.selectedCoin) {
+      const fresh = findCoin(state.selectedCoin.id);
+      if (fresh) {
+        state.selectedCoin = fresh;
+        el.detailPrice.textContent = fmtPrice(fresh.current_price);
+        el.convRateText.textContent = `1 ${fresh.symbol.toUpperCase()} = ${fmtPrice(fresh.current_price)}`;
+        syncConverterFromCoin();
+      }
+    }
+  }
+}
+
 async function fetchMarkets() {
   if (state.isFetching) return;
   state.isFetching = true;
@@ -293,9 +332,10 @@ async function fetchMarkets() {
       `https://api.coingecko.com/api/v3/coins/markets` +
       `?vs_currency=${encodeURIComponent(state.currency)}` +
       `&order=market_cap_desc&per_page=30&page=1` +
-      `&sparkline=true&price_change_percentage=24h,7d`;
+      `&sparkline=true&price_change_percentage=24h,7d` +
+      `&precision=full&_ts=${Date.now()}`;
 
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
     if (res.status === 429) {
       throw new Error("CoinGecko rate limit hit. Please wait 30–60s and press Retry.");
     }
@@ -309,17 +349,25 @@ async function fetchMarkets() {
     }
 
     state.coins = data;
+    state.lastFetchedAt = Date.now();
     writeCache(state.currency, data);
-    setSyncStatus("live", "Live");
+    const stamp = new Date(state.lastFetchedAt).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+    setSyncStatus("live", `Live · ${stamp}`);
 
     renderPulse();
     renderTable();
+    syncTopSpotPrices();
 
     if (state.selectedCoin) {
       const fresh = findCoin(state.selectedCoin.id);
       if (fresh) {
         state.selectedCoin = fresh;
         fillDetailMetrics(fresh);
+        syncDetailSpotPrice(fresh);
         loadChart(fresh.id, state.chartDays);
       }
     }
@@ -579,6 +627,47 @@ function showMarketsView() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+async function fetchCoinbaseSpot(symbol, currency) {
+  const sym = String(symbol || "").toUpperCase();
+  const cur = String(currency || "usd").toUpperCase();
+  if (!sym) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(
+      `https://api.coinbase.com/v2/prices/${encodeURIComponent(sym)}-${encodeURIComponent(cur)}/spot?_ts=${Date.now()}`,
+      { signal: controller.signal, cache: "no-store" }
+    );
+    if (!res.ok) return null;
+    const json = await res.json();
+    const amount = Number.parseFloat(json?.data?.amount);
+    return Number.isFinite(amount) && amount > 0 ? amount : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function syncDetailSpotPrice(coin) {
+  const spot = await fetchCoinbaseSpot(coin.symbol, state.currency);
+  if (!spot || state.selectedCoin?.id !== coin.id) return;
+
+  coin.current_price = spot;
+  el.detailPrice.textContent = fmtPrice(spot);
+  el.convRateText.textContent = `1 ${coin.symbol.toUpperCase()} = ${fmtPrice(spot)}`;
+  syncConverterFromCoin();
+
+  const stamp = new Date().toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+  setSyncStatus("live", `Spot · ${stamp}`);
+  renderTable();
+}
+
 function openCoinDetail(coinId) {
   const coin = findCoin(coinId);
   if (!coin) return;
@@ -590,6 +679,7 @@ function openCoinDetail(coinId) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 
   fillDetailMetrics(coin);
+  syncDetailSpotPrice(coin);
   loadChart(coin.id, state.chartDays);
 }
 
@@ -673,9 +763,9 @@ async function loadChart(coinId, days) {
     const interval = days <= 1 ? "" : "&interval=daily";
     const url =
       `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart` +
-      `?vs_currency=${encodeURIComponent(state.currency)}&days=${days}${interval}`;
+      `?vs_currency=${encodeURIComponent(state.currency)}&days=${days}${interval}&_ts=${Date.now()}`;
 
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
     if (!res.ok) throw new Error("Chart endpoint busy");
     const json = await res.json();
     if (!Array.isArray(json.prices) || json.prices.length < 2) throw new Error("No series");
@@ -1000,9 +1090,20 @@ document.addEventListener("keydown", (e) => {
 saveWatchlist();
 fetchMarkets();
 
-// Auto-refresh every 90s when tab is active
+// Auto-refresh every 60s when tab is active, and on tab return if stale (> 45s)
 setInterval(() => {
   if (!document.hidden && !state.isFetching) {
     fetchMarkets();
   }
-}, 90000);
+}, 60000);
+
+document.addEventListener("visibilitychange", () => {
+  if (
+    !document.hidden &&
+    !state.isFetching &&
+    state.lastFetchedAt &&
+    Date.now() - state.lastFetchedAt > 45000
+  ) {
+    fetchMarkets();
+  }
+});
