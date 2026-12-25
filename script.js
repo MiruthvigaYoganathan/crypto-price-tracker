@@ -48,6 +48,12 @@ const el = {
 
   // Markets view
   marketsView: document.getElementById("marketsView"),
+  heroSection: document.getElementById("heroSection"),
+  pulseStrip: document.getElementById("pulseStrip"),
+  tabBanner: document.getElementById("tabBanner"),
+  tabBannerTitle: document.getElementById("tabBannerTitle"),
+  tabBannerSub: document.getElementById("tabBannerSub"),
+  tabBannerBackBtn: document.getElementById("tabBannerBackBtn"),
   searchContainer: document.getElementById("searchContainer"),
   searchForm: document.getElementById("searchForm"),
   searchInput: document.getElementById("searchInput"),
@@ -104,7 +110,6 @@ const el = {
   convRateText: document.getElementById("convRateText"),
   convFiatLabel: document.getElementById("convFiatLabel"),
   convFiatInput: document.getElementById("convFiatInput"),
-  amtChips: document.querySelectorAll(".amt-chip"),
 
   mCap: document.getElementById("mCap"),
   mVol: document.getElementById("mVol"),
@@ -209,6 +214,9 @@ function toggleWatchlist(coinId) {
   if (state.watchlist.has(coinId)) state.watchlist.delete(coinId);
   else state.watchlist.add(coinId);
   saveWatchlist();
+  if (state.tab === "watchlist") {
+    el.tabBannerSub.textContent = `Tracking ${state.watchlist.size} saved coin${state.watchlist.size === 1 ? "" : "s"}. Click the ★ icon next to any coin to add or remove it.`;
+  }
   renderTable();
   syncDetailWatchBtn();
 }
@@ -534,11 +542,40 @@ function renderSearchDropdown() {
   el.searchDropdown.classList.remove("hidden");
 }
 
+// Switch active tab content cleanly (Markets / Movers / Watchlist)
+function applyTabLayout() {
+  const isMarkets = state.tab === "markets";
+  el.heroSection.classList.toggle("hidden", !isMarkets);
+  el.pulseStrip.classList.toggle("hidden", !isMarkets);
+  el.tabBanner.classList.toggle("hidden", isMarkets);
+
+  el.tabBtns.forEach((b) => b.classList.toggle("active", b.dataset.tab === state.tab));
+
+  if (state.tab === "trending") {
+    el.tabBannerTitle.textContent = "Top Movers (24h)";
+    el.tabBannerSub.textContent = "Coins ranked by the largest 24-hour price swings — biggest gainers and losers first.";
+    state.filter = "all";
+    state.sort = "rank_asc";
+    el.sortSelect.value = state.sort;
+    el.filterPills.forEach((p) => p.classList.toggle("active", p.dataset.filter === "all"));
+    state.showAll = true;
+  } else if (state.tab === "watchlist") {
+    el.tabBannerTitle.textContent = "Your Watchlist";
+    el.tabBannerSub.textContent = `Tracking ${state.watchlist.size} saved coin${state.watchlist.size === 1 ? "" : "s"}. Click the ★ icon next to any coin to add or remove it.`;
+    state.filter = "all";
+    el.filterPills.forEach((p) => p.classList.toggle("active", p.dataset.filter === "all"));
+    state.showAll = true;
+  } else {
+    state.showAll = false;
+  }
+}
+
 // View Navigation
 function showMarketsView() {
   state.selectedCoin = null;
   el.detailView.classList.add("hidden");
   el.marketsView.classList.remove("hidden");
+  applyTabLayout();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -789,7 +826,12 @@ el.chartStage.addEventListener("pointerleave", () => {
 // Event Listeners
 el.brandBtn.addEventListener("click", () => {
   state.tab = "markets";
-  el.tabBtns.forEach((b) => b.classList.toggle("active", b.dataset.tab === "markets"));
+  showMarketsView();
+  renderTable();
+});
+
+el.tabBannerBackBtn.addEventListener("click", () => {
+  state.tab = "markets";
   showMarketsView();
   renderTable();
 });
@@ -797,7 +839,9 @@ el.brandBtn.addEventListener("click", () => {
 el.tabBtns.forEach((btn) => {
   btn.addEventListener("click", () => {
     state.tab = btn.dataset.tab;
-    el.tabBtns.forEach((b) => b.classList.toggle("active", b === btn));
+    el.searchInput.value = "";
+    el.clearSearchBtn.classList.add("hidden");
+    el.searchDropdown.classList.add("hidden");
     showMarketsView();
     renderTable();
   });
@@ -898,8 +942,8 @@ el.resetBtn.addEventListener("click", () => {
   el.searchInput.value = "";
   el.clearSearchBtn.classList.add("hidden");
   el.sortSelect.value = state.sort;
-  el.tabBtns.forEach((b) => b.classList.toggle("active", b.dataset.tab === "markets"));
   el.filterPills.forEach((p) => p.classList.toggle("active", p.dataset.filter === "all"));
+  applyTabLayout();
   renderTable();
 });
 
@@ -934,12 +978,6 @@ el.tfBtns.forEach((btn) => {
 // Live two-way converter
 el.convCoinInput.addEventListener("input", syncConverterFromCoin);
 el.convFiatInput.addEventListener("input", syncConverterFromFiat);
-el.amtChips.forEach((chip) => {
-  chip.addEventListener("click", () => {
-    el.convCoinInput.value = chip.dataset.amt;
-    syncConverterFromCoin();
-  });
-});
 
 // Keyboard shortcut: "/" jumps to search
 document.addEventListener("keydown", (e) => {
