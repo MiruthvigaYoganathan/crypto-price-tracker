@@ -1,7 +1,7 @@
 /**
  * Crypto Tracker — Real-Time Crypto Price Tracker
  * Clean search-first market explorer + dedicated coin detail chart page.
- * Powered by CoinGecko Public REST API with smart localStorage caching.
+ * Powered by live CoinGecko Public REST API and Coinbase Spot API (no cached prices).
  */
 
 const CURRENCIES = {
@@ -14,7 +14,6 @@ const CURRENCIES = {
 const STORAGE_KEYS = {
   currency: "crypto_tracker_currency",
   watchlist: "crypto_tracker_watchlist",
-  cache: "crypto_tracker_cache_v1_",
 };
 
 const state = {
@@ -189,8 +188,7 @@ function fmtAxis(val) {
 }
 
 function setSyncStatus(mode, text) {
-  el.syncIndicator.classList.remove("is-cached", "is-error");
-  if (mode === "cached") el.syncIndicator.classList.add("is-cached");
+  el.syncIndicator.classList.remove("is-error");
   if (mode === "error") el.syncIndicator.classList.add("is-error");
   el.syncLabel.textContent = text;
 }
@@ -254,23 +252,6 @@ function sparkSvg(prices, isGain) {
 
   const color = isGain ? "#34d399" : "#fb7185";
   return `<svg class="sparkline" viewBox="0 0 ${w} ${h}" fill="none" aria-hidden="true"><path d="${d}" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>`;
-}
-
-// Cache helpers
-function writeCache(currency, coins) {
-  try {
-    localStorage.setItem(
-      `${STORAGE_KEYS.cache}${currency}`,
-      JSON.stringify({ savedAt: Date.now(), coins })
-    );
-  } catch {
-    // Ignore quota limits
-  }
-}
-
-function readCache(currency) {
-  const data = readJson(`${STORAGE_KEYS.cache}${currency}`, null);
-  return data && Array.isArray(data.coins) && data.coins.length ? data : null;
 }
 
 // Fetch live markets from CoinGecko REST API
@@ -350,7 +331,6 @@ async function fetchMarkets() {
 
     state.coins = data;
     state.lastFetchedAt = Date.now();
-    writeCache(state.currency, data);
     const stamp = new Date(state.lastFetchedAt).toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
@@ -372,26 +352,15 @@ async function fetchMarkets() {
       }
     }
   } catch (err) {
-    const cached = readCache(state.currency);
     const msg =
       err.name === "AbortError"
         ? "Request timed out while contacting CoinGecko."
         : err.message || "Unable to load live crypto prices.";
 
-    if (cached) {
-      state.coins = cached.coins;
-      const t = new Date(cached.savedAt).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-      setSyncStatus("cached", "Cached");
-      showNotice(`${msg} Displaying your cached snapshot from ${t}.`, false);
-      renderPulse();
-      renderTable();
-    } else {
-      setSyncStatus("error", "Offline");
-      showNotice(msg, true);
-    }
+    state.coins = [];
+    renderTable();
+    setSyncStatus("error", "Offline");
+    showNotice(msg, true);
   } finally {
     clearTimeout(timeout);
     state.isFetching = false;
@@ -780,7 +749,7 @@ async function loadChart(coinId, days) {
         spark.map((p, i) => [now - (spark.length - 1 - i) * step, p]),
         7
       );
-      el.chartSubtitle.textContent = "Showing cached 7-day trend snapshot";
+      el.chartSubtitle.textContent = "Showing live 7-day trend";
     } else {
       state.chartSeries = [];
       el.detailChart.innerHTML = `<text x="350" y="140" text-anchor="middle" fill="#667085" font-size="14">Historical chart unavailable right now.</text>`;
